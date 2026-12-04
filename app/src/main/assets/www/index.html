@@ -1,0 +1,1532 @@
+
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover">
+    <title>ProLens Studio — Pro Camera & Color Grading</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono for Hardware Telemetry -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        obsidian: '#0a0a0c',
+                        studio: '#121216',
+                        amberPro: '#f59e0b',
+                        leicaRed: '#e11d48',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom Hardware UI & Scrollbar Styling */
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        body {
+            background-color: #0a0a0c;
+            color: #f4f4f5;
+            overflow: hidden;
+            height: 100dvh;
+            width: 100vw;
+        }
+
+        /* Glassmorphism Panels */
+        .glass-panel {
+            background: rgba(18, 18, 22, 0.72);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+        }
+
+        .glass-pill {
+            background: rgba(10, 10, 12, 0.65);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+
+        /* Hide Scrollbar for Horizontal Filter Strip */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Custom Tactile Range Sliders */
+        input[type="range"].pro-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        input[type="range"].pro-slider::-webkit-slider-runnable-track {
+            height: 4px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.16);
+        }
+
+        input[type="range"].pro-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #f59e0b;
+            border: 2px solid #0a0a0c;
+            margin-top: -6px;
+            box-shadow: 0 0 10px rgba(245, 158, 11, 0.5);
+            transition: transform 0.15s ease;
+        }
+
+        input[type="range"].pro-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+
+        /* Shutter Button Tactile Animation */
+        .shutter-btn {
+            transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .shutter-btn:active {
+            transform: scale(0.92);
+        }
+        .shutter-inner {
+            transition: all 0.15s ease;
+        }
+        .shutter-btn:active .shutter-inner {
+            transform: scale(0.88);
+            background-color: #f59e0b;
+        }
+
+        /* Shutter Flash Animation */
+        @keyframes flashAnim {
+            0% { opacity: 0.95; }
+            100% { opacity: 0; }
+        }
+        .animate-flash {
+            animation: flashAnim 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Tabular Numerals for Telemetry */
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Focus Reticle Animation */
+        @keyframes reticlePulse {
+            0% { transform: translate(-50%, -50%) scale(1.35); opacity: 0; }
+            40% { transform: translate(-50%, -50%) scale(0.95); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(1); opacity: 0.85; }
+        }
+        .focus-reticle {
+            animation: reticlePulse 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="flex flex-col justify-between relative bg-obsidian text-zinc-100 font-sans">
+
+    <!-- Hidden Source Video & Offscreen Processing Canvases -->
+    <video id="cameraVideo" autoplay playsinline muted class="hidden"></video>
+    <canvas id="demoSourceCanvas" class="hidden" width="1280" height="720"></canvas>
+
+    <!-- Shutter Flash Overlay -->
+    <div id="shutterFlash" class="fixed inset-0 bg-white pointer-events-none opacity-0 z-50"></div>
+
+    <!-- Custom Toast Notification (Replaces alert) -->
+    <div id="toastContainer" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none"></div>
+
+    <!-- =====================================================================
+         TOP HARDWARE TELEMETRY & UTILITY BAR
+    ====================================================================== -->
+    <header class="w-full z-30 px-3 pt-3 pb-2 sm:px-6 flex items-center justify-between gap-2">
+        <!-- Brand & Mode Badge -->
+        <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2 glass-pill px-3 py-1.5 rounded-full">
+                <span class="w-2.5 h-2.5 rounded-full bg-leicaRed shadow-[0_0_8px_#e11d48]"></span>
+                <span class="font-semibold text-xs sm:text-sm tracking-wider uppercase">ProLens</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amberPro/20 text-amberPro border border-amberPro/30">RAW</span>
+            </div>
+
+            <!-- Live Exposure Telemetry (Desktop & Tablet) -->
+            <div class="hidden md:flex items-center gap-3 glass-pill px-3.5 py-1.5 rounded-full text-[11px] font-mono text-zinc-300 tabular-nums">
+                <span id="telemetryIso" class="text-amberPro font-medium">ISO 100</span>
+                <span class="text-zinc-600">|</span>
+                <span id="telemetryShutter">1/125s</span>
+                <span class="text-zinc-600">|</span>
+                <span>f/1.8</span>
+                <span class="text-zinc-600">|</span>
+                <span id="telemetryRes" class="text-emerald-400">4K 60FPS</span>
+            </div>
+        </div>
+
+        <!-- Center Quick Hardware Controls -->
+        <div class="flex items-center gap-1.5 sm:gap-2 glass-pill p-1 rounded-full">
+            <!-- Aspect Ratio Selector -->
+            <button id="btnAspect" title="Aspect Ratio" class="px-2.5 py-1 rounded-full text-xs font-mono font-medium hover:bg-white/10 text-zinc-200 transition">
+                16:9
+            </button>
+
+            <!-- Composition Grid Selector -->
+            <button id="btnGrid" title="Composition Grid" class="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 transition flex items-center gap-1">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="3" width="18" height="18" rx="2"/>
+                    <line x1="9" y1="3" x2="9" y2="21"/>
+                    <line x1="15" y1="3" x2="15" y2="21"/>
+                    <line x1="3" y1="9" x2="21" y2="9"/>
+                    <line x1="3" y1="15" x2="21" y2="15"/>
+                </svg>
+                <span id="gridLabel" class="hidden sm:inline text-[11px] font-mono">3x3</span>
+            </button>
+
+            <!-- Self-Timer Selector -->
+            <button id="btnTimer" title="Self-Timer" class="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 transition flex items-center gap-1">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <circle cx="12" cy="13" r="8"/>
+                    <path d="M12 9v4l2.5 2.5"/>
+                    <path d="M9 2h6"/>
+                </svg>
+                <span id="timerLabel" class="text-[11px] font-mono">OFF</span>
+            </button>
+
+            <!-- Mirror / Flip Toggle -->
+            <button id="btnMirror" title="Mirror Viewfinder" class="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M8 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h3"/>
+                    <path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/>
+                    <line x1="12" y1="2" x2="12" y2="22" stroke-dasharray="2 2"/>
+                </svg>
+            </button>
+
+            <!-- Mechanical Shutter Sound Toggle -->
+            <button id="btnSound" title="Shutter Audio" class="p-1.5 rounded-full hover:bg-white/10 text-amberPro transition">
+                <svg id="iconSoundOn" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                </svg>
+                <svg id="iconSoundOff" class="w-4 h-4 hidden text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                    <line x1="23" y1="9" x2="17" y2="15"/>
+                    <line x1="17" y1="9" x2="23" y2="15"/>
+                </svg>
+            </button>
+        </div>
+
+        <!-- Right Status & Histogram Toggle -->
+        <div class="flex items-center gap-2">
+            <!-- Studio Demo Feed Toggle -->
+            <button id="btnDemoMode" title="Switch between Live Camera and Studio Sample Feed" class="glass-pill px-2.5 py-1.5 rounded-full text-[11px] font-mono text-zinc-300 hover:text-white hover:border-amberPro/50 transition flex items-center gap-1.5">
+                <span id="feedIndicatorDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                <span id="feedModeText" class="hidden sm:inline">LIVE CAM</span>
+            </button>
+
+            <!-- Histogram Toggle -->
+            <button id="btnHistogram" title="Toggle Live RGB Histogram" class="glass-pill p-2 rounded-full text-amberPro hover:bg-white/10 transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M3 20h18"/>
+                    <path d="M5 20v-6l3-4 4 5 4-9 3 6v8" fill="rgba(245,158,11,0.2)"/>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- =====================================================================
+         MAIN VIEWFINDER STAGE (CENTER)
+    ====================================================================== -->
+    <main id="viewfinderStage" class="relative flex-1 w-full flex items-center justify-center overflow-hidden px-2 sm:px-6 my-1">
+        
+        <!-- Dynamic Aspect Ratio Frame -->
+        <div id="viewfinderFrame" class="relative w-full h-full max-w-5xl rounded-2xl overflow-hidden border border-white/15 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.85)] flex items-center justify-center transition-all duration-300">
+            
+            <!-- Real-Time Rendered Viewfinder Canvas -->
+            <canvas id="viewfinderCanvas" class="w-full h-full object-cover cursor-crosshair"></canvas>
+
+            <!-- Composition Grid Overlays (SVG) -->
+            <div id="gridOverlay" class="absolute inset-0 pointer-events-none transition-opacity duration-200">
+                <!-- Rule of Thirds (Default) -->
+                <svg id="gridThirds" class="w-full h-full" preserveAspectRatio="none" viewBox="0 0 100 100">
+                    <line x1="33.33" y1="0" x2="33.33" y2="100" stroke="rgba(255,255,255,0.28)" stroke-width="0.25"/>
+                    <line x1="66.66" y1="0" x2="66.66" y2="100" stroke="rgba(255,255,255,0.28)" stroke-width="0.25"/>
+                    <line x1="0" y1="33.33" x2="100" y2="33.33" stroke="rgba(255,255,255,0.28)" stroke-width="0.25"/>
+                    <line x1="0" y1="66.66" x2="100" y2="66.66" stroke="rgba(255,255,255,0.28)" stroke-width="0.25"/>
+                </svg>
+
+                <!-- Golden Ratio (Phi 1:1.618) -->
+                <svg id="gridGolden" class="w-full h-full hidden" preserveAspectRatio="none" viewBox="0 0 100 100">
+                    <line x1="38.2" y1="0" x2="38.2" y2="100" stroke="rgba(245,158,11,0.38)" stroke-width="0.25"/>
+                    <line x1="61.8" y1="0" x2="61.8" y2="100" stroke="rgba(245,158,11,0.38)" stroke-width="0.25"/>
+                    <line x1="0" y1="38.2" x2="100" y2="38.2" stroke="rgba(245,158,11,0.38)" stroke-width="0.25"/>
+                    <line x1="0" y1="61.8" x2="100" y2="61.8" stroke="rgba(245,158,11,0.38)" stroke-width="0.25"/>
+                </svg>
+
+                <!-- Precision Crosshair + Safe Frame -->
+                <svg id="gridCrosshair" class="w-full h-full hidden" preserveAspectRatio="none" viewBox="0 0 100 100">
+                    <rect x="8" y="8" width="84" height="84" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="0.25" stroke-dasharray="1 1"/>
+                    <line x1="47" y1="50" x2="53" y2="50" stroke="rgba(245,158,11,0.75)" stroke-width="0.35"/>
+                    <line x1="50" y1="47" x2="50" y2="53" stroke="rgba(245,158,11,0.75)" stroke-width="0.35"/>
+                </svg>
+            </div>
+
+            <!-- Viewfinder Corner Brackets (Leica / Cinema Camera Style) -->
+            <div class="absolute inset-3 pointer-events-none">
+                <div class="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 border-white/40 rounded-tl"></div>
+                <div class="absolute top-0 right-0 w-4 h-4 border-t-2 border-r-2 border-white/40 rounded-tr"></div>
+                <div class="absolute bottom-0 left-0 w-4 h-4 border-b-2 border-l-2 border-white/40 rounded-bl"></div>
+                <div class="absolute bottom-0 right-0 w-4 h-4 border-b-2 border-r-2 border-white/40 rounded-br"></div>
+            </div>
+
+            <!-- Live RGB & Luminance Histogram HUD -->
+            <div id="histogramWidget" class="absolute top-4 right-4 z-20 glass-pill rounded-xl p-2 pointer-events-none shadow-lg">
+                <div class="flex items-center justify-between text-[9px] font-mono text-zinc-400 mb-1 px-0.5">
+                    <span>RGB HIST</span>
+                    <span id="lumaAvg" class="text-amberPro">54%</span>
+                </div>
+                <canvas id="histogramCanvas" width="128" height="46" class="rounded bg-black/50 block"></canvas>
+            </div>
+
+            <!-- Active Filter & Zoom Telemetry Pill (Top Left Inside Viewfinder) -->
+            <div class="absolute top-4 left-4 z-20 flex flex-col gap-1.5 pointer-events-none">
+                <div class="glass-pill px-2.5 py-1 rounded-lg flex items-center gap-2 text-[11px] font-mono">
+                    <span class="text-zinc-400">LUT:</span>
+                    <span id="activeFilterBadge" class="text-amberPro font-semibold uppercase">Natural</span>
+                </div>
+                <div id="demoBanner" class="hidden glass-pill px-2.5 py-1 rounded-lg border-amberPro/40 text-[10px] font-mono text-amberPro">
+                    STUDIO SAMPLE FEED ACTIVE
+                </div>
+            </div>
+
+            <!-- Tap-to-Focus Reticle Indicator -->
+            <div id="focusReticle" class="hidden absolute w-16 h-16 border border-amberPro rounded-xl pointer-events-none z-20 flex items-center justify-center">
+                <div class="w-1.5 h-1.5 rounded-full bg-amberPro"></div>
+                <span class="absolute -bottom-5 text-[10px] font-mono text-amberPro bg-black/70 px-1.5 rounded">AF-S</span>
+            </div>
+
+            <!-- Self-Timer Countdown Overlay -->
+            <div id="countdownOverlay" class="hidden absolute inset-0 bg-black/40 backdrop-blur-[2px] z-30 flex flex-col items-center justify-center pointer-events-none">
+                <span id="countdownNumber" class="text-7xl sm:text-9xl font-mono font-bold text-white drop-shadow-[0_0_25px_rgba(245,158,11,0.8)]">3</span>
+                <span class="text-xs font-mono uppercase tracking-widest text-amberPro mt-2">Hold Steady</span>
+            </div>
+
+            <!-- Digital Zoom Quick Pill (Bottom Center Inside Viewfinder) -->
+            <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 glass-pill px-3 py-1 rounded-full flex items-center gap-2.5">
+                <button data-zoom="1" class="zoom-preset text-[11px] font-mono font-semibold text-amberPro">1.0x</button>
+                <input id="zoomSlider" type="range" min="1" max="3" step="0.05" value="1" class="pro-slider w-24 sm:w-32">
+                <span id="zoomValue" class="text-[11px] font-mono text-zinc-300 w-9 text-right tabular-nums">1.0x</span>
+            </div>
+        </div>
+    </main>
+
+    <!-- =====================================================================
+         COLLAPSIBLE PRO COLOR GRADING DRAWER (SLIDERS)
+    ====================================================================== -->
+    <section id="proAdjustDrawer" class="hidden w-full max-w-3xl mx-auto px-3 mb-2 z-30">
+        <div class="glass-panel rounded-2xl p-3.5 sm:p-4 shadow-2xl">
+            <div class="flex items-center justify-between mb-3 pb-2 border-b border-white/10">
+                <div class="flex items-center gap-2">
+                    <svg class="w-4 h-4 text-amberPro" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+                        <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+                        <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+                        <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/>
+                        <line x1="17" y1="16" x2="23" y2="16"/>
+                    </svg>
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-200">Pro Color & Tone Grading</h2>
+                </div>
+                <button id="btnResetGrading" class="text-[11px] font-mono text-amberPro hover:underline px-2 py-0.5 rounded bg-amberPro/10">
+                    RESET ALL
+                </button>
+            </div>
+
+            <!-- 6 Designer Grading Controls -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-3 text-xs">
+                <!-- Brightness -->
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between font-mono text-[11px]">
+                        <span class="text-zinc-400">EXPOSURE</span>
+                        <span id="valBrightness" class="text-zinc-200 tabular-nums">0</span>
+                    </div>
+                    <input id="sliderBrightness" type="range" min="-50" max="50" value="0" class="pro-slider w-full">
+                </div>
+
+                <!-- Contrast -->
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between font-mono text-[11px]">
+                        <span class="text-zinc-400">CONTRAST</span>
+                        <span id="valContrast" class="text-zinc-200 tabular-nums">0</span>
+                    </div>
+                    <input id="sliderContrast" type="range" min="-50" max="60" value="0" class="pro-slider w-full">
+                </div>
+
+                <!-- Saturation -->
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between font-mono text-[11px]">
+                        <span class="text-zinc-400">SATURATION</span>
+                        <span id="valSaturation" class="text-zinc-200 tabular-nums">0</span>
+                    </div>
+                    <input id="sliderSaturation" type="range" min="-100" max="80" value="0" class="pro-slider w-full">
+                </div>
+
+                <!-- Temperature / Warmth -->
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between font-mono text-[11px]">
+                        <span class="text-zinc-400">TEMP / KELVIN</span>
+                        <span id="valWarmth" class="text-amberPro tabular-nums">5500K</span>
+                    </div>
+                    <input id="sliderWarmth" type="range" min="-50" max="50" value="0" class="pro-slider w-full">
+                </div>
+
+                <!-- Vignette -->
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between font-mono text-[11px]">
+                        <span class="text-zinc-400">VIGNETTE</span>
+                        <span id="valVignette" class="text-zinc-200 tabular-nums">0%</span>
+                    </div>
+                    <input id="sliderVignette" type="range" min="0" max="85" value="0" class="pro-slider w-full">
+                </div>
+
+                <!-- Soft Focus / Glow (Blur) -->
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between font-mono text-[11px]">
+                        <span class="text-zinc-400">HALATION / SOFT</span>
+                        <span id="valBlur" class="text-zinc-200 tabular-nums">0.0</span>
+                    </div>
+                    <input id="sliderBlur" type="range" min="0" max="6" step="0.2" value="0" class="pro-slider w-full">
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =====================================================================
+         BOTTOM STUDIO DECK: LUT FILTER STRIP & TACTILE SHUTTER CONTROLS
+    ====================================================================== -->
+    <footer class="w-full z-30 pb-4 pt-2 px-3 sm:px-6 flex flex-col items-center gap-3 bg-gradient-to-t from-black via-obsidian/95 to-transparent">
+        
+        <!-- Designer LUT / Filter Preset Strip -->
+        <div id="filterStrip" class="w-full max-w-3xl flex items-center gap-2 overflow-x-auto no-scrollbar py-1 px-1">
+            <!-- Filter Pills injected dynamically via JS -->
+        </div>
+
+        <!-- Primary Hardware Control Deck -->
+        <div class="w-full max-w-xl flex items-center justify-between px-2 sm:px-6">
+            
+            <!-- Left: Gallery Thumbnail Preview Badge -->
+            <button id="btnOpenGallery" class="relative group w-13 h-13 sm:w-14 sm:h-14 rounded-xl overflow-hidden border-2 border-white/20 hover:border-amberPro bg-studio flex items-center justify-center transition shadow-lg">
+                <img id="latestThumbImg" src="" alt="Latest Capture" class="w-full h-full object-cover hidden">
+                <div id="emptyGalleryIcon" class="flex flex-col items-center justify-center text-zinc-500 group-hover:text-zinc-300">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                        <circle cx="8.5" cy="8.5" r="1.5"/>
+                        <polyline points="21 15 16 10 5 21"/>
+                    </svg>
+                </div>
+                <span id="galleryCountBadge" class="hidden absolute bottom-0.5 right-0.5 bg-amberPro text-black font-mono font-bold text-[10px] px-1.5 rounded-md shadow">0</span>
+            </button>
+
+            <!-- Center-Left: Pro Grading Sliders Toggle -->
+            <button id="btnToggleGrading" class="glass-pill p-3 rounded-full text-zinc-300 hover:text-amberPro hover:border-amberPro/50 transition flex flex-col items-center justify-center" title="Manual Color Grading">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+            </button>
+
+            <!-- Center: Tactile Leica/ProRAW Shutter Button -->
+            <button id="btnShutter" aria-label="Capture Photo" class="shutter-btn relative w-18 h-18 sm:w-20 sm:h-20 rounded-full p-1.5 border-[3px] border-white/90 shadow-[0_0_25px_rgba(255,255,255,0.2)] flex items-center justify-center bg-black/40">
+                <div class="shutter-inner w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white flex items-center justify-center">
+                    <div class="w-4 h-4 rounded-full border border-black/15"></div>
+                </div>
+            </button>
+
+            <!-- Center-Right: Switch Front/Rear Camera -->
+            <button id="btnSwitchCamera" class="glass-pill p-3 rounded-full text-zinc-300 hover:text-white hover:border-white/30 transition" title="Switch Front / Rear Camera">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4"/>
+                    <path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>
+                </svg>
+            </button>
+
+            <!-- Right: Quick Auto-Enhance Magic Preset -->
+            <button id="btnAutoTone" class="glass-pill p-3 rounded-full text-zinc-300 hover:text-amberPro hover:border-amberPro/50 transition" title="Designer Auto-Tone Balance">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+                </svg>
+            </button>
+        </div>
+    </footer>
+
+    <!-- =====================================================================
+         STUDIO LIGHTBOX GALLERY & EXPORT MODAL
+    ====================================================================== -->
+    <div id="galleryModal" class="hidden fixed inset-0 z-50 bg-obsidian/95 backdrop-blur-xl flex flex-col">
+        <!-- Modal Header -->
+        <div class="px-4 sm:px-8 py-4 border-b border-white/10 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <span class="w-2.5 h-2.5 rounded-full bg-amberPro"></span>
+                <h2 class="text-sm sm:text-base font-semibold tracking-wide uppercase">Studio Lightbox Gallery</h2>
+                <span id="modalPhotoCount" class="text-xs font-mono text-zinc-400 bg-white/5 px-2.5 py-0.5 rounded-full">0 Shots</span>
+            </div>
+            <button id="btnCloseGallery" class="glass-pill px-3.5 py-1.5 rounded-full text-xs font-mono hover:bg-white/10 transition flex items-center gap-1.5">
+                <span>ESC / CLOSE</span>
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
+        </div>
+
+        <!-- Modal Body: Split Inspector + Filmstrip -->
+        <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+            
+            <!-- Main Photo Preview Stage -->
+            <div class="flex-1 relative flex items-center justify-center p-4 sm:p-8 bg-black/40 overflow-hidden">
+                <div id="galleryEmptyState" class="text-center max-w-sm">
+                    <div class="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto mb-4 text-zinc-500">
+                        <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                            <circle cx="12" cy="13" r="4"/>
+                        </svg>
+                    </div>
+                    <h3 class="text-base font-medium text-zinc-200">No Captures Yet</h3>
+                    <p class="text-xs text-zinc-400 mt-1">Return to the viewfinder and press the shutter button to capture high-resolution graded photos.</p>
+                </div>
+
+                <img id="lightboxPreviewImg" src="" alt="Selected Capture" class="hidden max-w-full max-h-full rounded-xl shadow-[0_20px_60px_rgba(0,0,0,0.9)] border border-white/10 object-contain">
+            </div>
+
+            <!-- Right Inspector & Export Sidebar -->
+            <div id="lightboxSidebar" class="hidden w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-white/10 bg-studio/80 p-4 sm:p-6 flex flex-col justify-between gap-4 overflow-y-auto">
+                <div>
+                    <h3 class="text-xs font-mono uppercase tracking-wider text-amberPro mb-3">EXIF & Color Metadata</h3>
+                    <div class="space-y-2.5 text-xs font-mono bg-black/40 p-3.5 rounded-xl border border-white/5">
+                        <div class="flex justify-between">
+                            <span class="text-zinc-500">FILE ID</span>
+                            <span id="metaFilename" class="text-zinc-200 truncate max-w-[150px]">PROLENS_001</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-zinc-500">DIMENSIONS</span>
+                            <span id="metaResolution" class="text-zinc-200">1920 × 1080</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-zinc-500">ASPECT</span>
+                            <span id="metaAspect" class="text-zinc-200">16:9</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-zinc-500">COLOR LUT</span>
+                            <span id="metaFilter" class="text-amberPro">Natural</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-zinc-500">TIMESTAMP</span>
+                            <span id="metaTime" class="text-zinc-300">12:00:00</span>
+                        </div>
+                    </div>
+
+                    <!-- Export Actions -->
+                    <h3 class="text-xs font-mono uppercase tracking-wider text-zinc-400 mt-5 mb-2.5">Master Export</h3>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <button id="btnDownloadPng" class="py-2.5 px-3 rounded-xl bg-amberPro hover:bg-amber-400 text-black font-semibold text-xs flex items-center justify-center gap-1.5 transition shadow-lg shadow-amberPro/20">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                            </svg>
+                            <span>PNG RAW</span>
+                        </button>
+                        <button id="btnDownloadJpg" class="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs border border-white/15 flex items-center justify-center gap-1.5 transition">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                            </svg>
+                            <span>JPG 95%</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Delete Current Shot -->
+                <button id="btnDeletePhoto" class="w-full py-2.5 rounded-xl border border-leicaRed/40 text-leicaRed hover:bg-leicaRed/15 text-xs font-mono uppercase tracking-wider transition flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                    </svg>
+                    <span>Delete Frame</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Bottom Filmstrip Selector -->
+        <div id="galleryFilmstrip" class="h-24 border-t border-white/10 bg-black/80 px-4 py-2.5 flex items-center gap-3 overflow-x-auto no-scrollbar">
+            <!-- Thumbnails injected dynamically -->
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         APPLICATION LOGIC (WebRTC, Real-Time Canvas Pipeline, Web Audio, UI)
+    ====================================================================== -->
+    <script>
+        /**
+         * ProLens Studio — Core Camera & Graphic Color Pipeline
+         */
+        const AppState = {
+            stream: null,
+            useDemoFeed: false,
+            facingMode: 'environment', // 'user' | 'environment'
+            isMirrored: false,
+            soundEnabled: true,
+            showHistogram: true,
+
+            // Aspect Ratios
+            aspectRatios: ['16:9', '4:3', '1:1', '9:16'],
+            aspectIndex: 0,
+
+            // Composition Grids
+            grids: ['3x3', 'PHI', 'CROSS', 'OFF'],
+            gridIndex: 0,
+
+            // Self-Timer
+            timers: [0, 3, 5, 10],
+            timerIndex: 0,
+            isCountingDown: false,
+
+            // Zoom
+            zoom: 1.0,
+
+            // Active LUT Filter & Manual Adjustments
+            activePresetId: 'natural',
+            adjustments: {
+                brightness: 0,   // -50 to 50
+                contrast: 0,     // -50 to 60
+                saturation: 0,   // -100 to 80
+                warmth: 0,       // -50 to 50
+                vignette: 0,     // 0 to 85
+                blur: 0          // 0 to 6
+            },
+
+            // Captured Photos Store
+            captures: [],
+            selectedCaptureIndex: -1
+        };
+
+        /**
+         * Graphic Designer LUT Filter Presets
+         */
+        const FILTER_PRESETS = [
+            {
+                id: 'natural',
+                name: 'Natural',
+                swatch: 'linear-gradient(135deg, #52525b, #a1a1aa)',
+                filterCss: 'none',
+                tint: null,
+                vignetteBoost: 0
+            },
+            {
+                id: 'portra',
+                name: 'Kodak Portra',
+                swatch: 'linear-gradient(135deg, #f59e0b, #fbbf24, #fde68a)',
+                filterCss: 'contrast(106%) saturate(118%) sepia(14%) brightness(103%)',
+                tint: 'rgba(255, 198, 130, 0.08)',
+                vignetteBoost: 12
+            },
+            {
+                id: 'cineteal',
+                name: 'CineTeal & Org',
+                swatch: 'linear-gradient(135deg, #0d9488, #f97316)',
+                filterCss: 'contrast(118%) saturate(125%) hue-rotate(-8deg)',
+                tint: 'rgba(13, 148, 136, 0.10)',
+                vignetteBoost: 22
+            },
+            {
+                id: 'noir',
+                name: 'Noir B&W',
+                swatch: 'linear-gradient(135deg, #09090b, #71717a, #fafafa)',
+                filterCss: 'grayscale(100%) contrast(138%) brightness(98%)',
+                tint: null,
+                vignetteBoost: 30
+            },
+            {
+                id: 'cyberpunk',
+                name: 'Cyber Neon',
+                swatch: 'linear-gradient(135deg, #db2777, #7c3aed, #06b6d4)',
+                filterCss: 'contrast(122%) saturate(155%) hue-rotate(14deg)',
+                tint: 'rgba(168, 85, 247, 0.11)',
+                vignetteBoost: 25
+            },
+            {
+                id: 'fadematte',
+                name: 'Fade Matte',
+                swatch: 'linear-gradient(135deg, #57534e, #a8a29e)',
+                filterCss: 'contrast(86%) brightness(106%) saturate(82%) sepia(10%)',
+                tint: 'rgba(214, 211, 209, 0.10)',
+                vignetteBoost: 15
+            },
+            {
+                id: 'vivid',
+                name: 'Vivid Studio',
+                swatch: 'linear-gradient(135deg, #10b981, #3b82f6, #f59e0b)',
+                filterCss: 'contrast(114%) saturate(142%) brightness(102%)',
+                tint: null,
+                vignetteBoost: 8
+            }
+        ];
+
+        // DOM References
+        const videoEl = document.getElementById('cameraVideo');
+        const demoCanvas = document.getElementById('demoSourceCanvas');
+        const demoCtx = demoCanvas.getContext('2d');
+        const vfCanvas = document.getElementById('viewfinderCanvas');
+        const vfCtx = vfCanvas.getContext('2d', { willReadFrequently: true });
+        const histCanvas = document.getElementById('histogramCanvas');
+        const histCtx = histCanvas.getContext('2d');
+        const vfFrame = document.getElementById('viewfinderFrame');
+
+        // Audio Context for Mechanical Shutter Sound
+        let audioCtx = null;
+
+        /**
+         * Synthesizes a realistic mechanical camera shutter click using Web Audio API
+         */
+        function playShutterSound() {
+            if (!AppState.soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+
+                const now = audioCtx.currentTime;
+
+                // First curtain transient click
+                const osc1 = audioCtx.createOscillator();
+                const gain1 = audioCtx.createGain();
+                osc1.type = 'triangle';
+                osc1.frequency.setValueAtTime(950, now);
+                osc1.frequency.exponentialRampToValueAtTime(120, now + 0.035);
+                gain1.gain.setValueAtTime(0.35, now);
+                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+                osc1.connect(gain1);
+                gain1.connect(audioCtx.destination);
+                osc1.start(now);
+                osc1.stop(now + 0.045);
+
+                // Second curtain mechanical release (45ms later)
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(680, now + 0.045);
+                osc2.frequency.exponentialRampToValueAtTime(90, now + 0.09);
+                gain2.gain.setValueAtTime(0.28, now + 0.045);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+                osc2.start(now + 0.045);
+                osc2.stop(now + 0.1);
+            } catch (e) {
+                console.warn('Web Audio unavailable:', e);
+            }
+        }
+
+        /**
+         * Displays a sleek hardware notification pill (replaces alert)
+         */
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const borderCol = type === 'warn' ? 'border-amberPro/50 text-amberPro' : 'border-white/15 text-zinc-100';
+            toast.className = `glass-pill ${borderCol} px-4 py-1.5 rounded-full text-xs font-mono shadow-xl transition-all duration-300 opacity-0 -translate-y-2`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('opacity-0', '-translate-y-2');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        /**
+         * Initializes WebRTC Camera Stream with graceful fallback to Studio Sample Feed
+         */
+        async function initCameraStream() {
+            if (AppState.stream) {
+                AppState.stream.getTracks().forEach(track => track.stop());
+                AppState.stream = null;
+            }
+
+            if (AppState.useDemoFeed) {
+                activateDemoFeedUI(true);
+                return;
+            }
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                enableDemoFallback('Camera API unavailable — Switched to Studio Sample Feed');
+                return;
+            }
+
+            try {
+                const constraints = {
+                    audio: false,
+                    video: {
+                        facingMode: AppState.facingMode,
+                        width: { ideal: 1920 },
+                        height: { ideal: 1080 }
+                    }
+                };
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                AppState.stream = stream;
+                videoEl.srcObject = stream;
+                await videoEl.play();
+
+                // Auto-mirror front-facing selfie camera
+                AppState.isMirrored = (AppState.facingMode === 'user');
+                activateDemoFeedUI(false);
+                showToast(`Camera Active (${AppState.facingMode === 'user' ? 'Front' : 'Rear'})`);
+            } catch (err) {
+                console.warn('Camera access fallback:', err);
+                enableDemoFallback('No hardware camera detected — Studio Sample Feed active');
+            }
+        }
+
+        function enableDemoFallback(reason) {
+            AppState.useDemoFeed = true;
+            activateDemoFeedUI(true);
+            showToast(reason, 'warn');
+        }
+
+        function activateDemoFeedUI(isDemo) {
+            const dot = document.getElementById('feedIndicatorDot');
+            const text = document.getElementById('feedModeText');
+            const banner = document.getElementById('demoBanner');
+
+            if (isDemo) {
+                dot.className = 'w-2 h-2 rounded-full bg-amberPro animate-pulse';
+                text.textContent = 'SAMPLE FEED';
+                banner.classList.remove('hidden');
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                text.textContent = 'LIVE CAM';
+                banner.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Generates a high-resolution animated Studio Sample Scene for testing filters & tools
+         * when no physical webcam is connected.
+         */
+        function renderStudioSampleFrame(timestamp) {
+            const w = demoCanvas.width;
+            const h = demoCanvas.height;
+            const t = timestamp * 0.001;
+
+            // Rich Studio Gradient Backdrop
+            const bgGrad = demoCtx.createLinearGradient(0, 0, w, h);
+            bgGrad.addColorStop(0, '#0f172a');
+            bgGrad.addColorStop(0.5, '#1e1b4b');
+            bgGrad.addColorStop(1, '#31102f');
+            demoCtx.fillStyle = bgGrad;
+            demoCtx.fillRect(0, 0, w, h);
+
+            // Soft Bokeh Orbs (Warm Key Light & Cool Rim Light)
+            const orbs = [
+                { x: w * 0.28 + Math.sin(t * 0.7) * 50, y: h * 0.35 + Math.cos(t * 0.5) * 30, r: 210, color: 'rgba(245, 158, 11, 0.35)' },
+                { x: w * 0.72 + Math.cos(t * 0.6) * 60, y: h * 0.62 + Math.sin(t * 0.8) * 40, r: 240, color: 'rgba(6, 182, 212, 0.32)' },
+                { x: w * 0.52 + Math.sin(t * 0.9) * 40, y: h * 0.48 + Math.cos(t * 0.4) * 35, r: 170, color: 'rgba(244, 63, 94, 0.28)' }
+            ];
+
+            orbs.forEach(orb => {
+                const g = demoCtx.createRadialGradient(orb.x, orb.y, 10, orb.x, orb.y, orb.r);
+                g.addColorStop(0, orb.color);
+                g.addColorStop(1, 'rgba(0,0,0,0)');
+                demoCtx.fillStyle = g;
+                demoCtx.beginPath();
+                demoCtx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
+                demoCtx.fill();
+            });
+
+            // Architectural Graphic Geometry Subject (Color Checker & Lens Rings)
+            const cx = w / 2;
+            const cy = h / 2;
+
+            demoCtx.save();
+            demoCtx.translate(cx, cy);
+            demoCtx.rotate(Math.sin(t * 0.4) * 0.08);
+
+            // Outer Optical Ring
+            demoCtx.strokeStyle = 'rgba(255,255,255,0.22)';
+            demoCtx.lineWidth = 3;
+            demoCtx.beginPath();
+            demoCtx.arc(0, 0, 165, 0, Math.PI * 2);
+            demoCtx.stroke();
+
+            // Inner Glass Sphere Subject
+            const sphereGrad = demoCtx.createLinearGradient(-110, -110, 110, 110);
+            sphereGrad.addColorStop(0, '#f8fafc');
+            sphereGrad.addColorStop(0.45, '#94a3b8');
+            sphereGrad.addColorStop(1, '#1e293b');
+            demoCtx.fillStyle = sphereGrad;
+            demoCtx.beginPath();
+            demoCtx.arc(0, 0, 105, 0, Math.PI * 2);
+            demoCtx.fill();
+
+            // Designer Color Calibration Swatches Bar
+            const swatches = ['#ef4444', '#f59e0b', '#10b981', '#06b6d4', '#3b82f6', '#8b5cf6', '#ffffff', '#18181b'];
+            const swW = 36;
+            const startX = -(swatches.length * swW) / 2;
+            swatches.forEach((col, i) => {
+                demoCtx.fillStyle = col;
+                demoCtx.fillRect(startX + i * swW, 135, swW - 4, 22);
+            });
+            demoCtx.restore();
+        }
+
+        /**
+         * Builds the composite CSS Canvas filter string combining active LUT preset + manual sliders
+         */
+        function buildCompositeFilterString() {
+            const preset = FILTER_PRESETS.find(p => p.id === AppState.activePresetId) || FILTER_PRESETS[0];
+            const adj = AppState.adjustments;
+
+            const brightness = 100 + Number(adj.brightness);
+            const contrast = 100 + Number(adj.contrast);
+            const saturate = 100 + Number(adj.saturation);
+            const blur = Number(adj.blur);
+
+            let parts = [];
+            if (preset.filterCss !== 'none') parts.push(preset.filterCss);
+            if (brightness !== 100) parts.push(`brightness(${brightness}%)`);
+            if (contrast !== 100) parts.push(`contrast(${contrast}%)`);
+            if (saturate !== 100) parts.push(`saturate(${saturate}%)`);
+            if (blur > 0) parts.push(`blur(${blur}px)`);
+
+            return parts.length > 0 ? parts.join(' ') : 'none';
+        }
+
+        /**
+         * Draws a frame from either live WebRTC video or Studio Sample Feed onto target Canvas
+         * with identical color grading, zoom, mirror, temperature tint, and vignette baked in!
+         */
+        function renderProcessedFrame(targetCtx, targetWidth, targetHeight) {
+            const source = AppState.useDemoFeed ? demoCanvas : videoEl;
+            const srcW = AppState.useDemoFeed ? demoCanvas.width : (videoEl.videoWidth || 1280);
+            const srcH = AppState.useDemoFeed ? demoCanvas.height : (videoEl.videoHeight || 720);
+
+            if (!AppState.useDemoFeed && videoEl.readyState < 2) {
+                targetCtx.fillStyle = '#050507';
+                targetCtx.fillRect(0, 0, targetWidth, targetHeight);
+                return;
+            }
+
+            targetCtx.save();
+            targetCtx.clearRect(0, 0, targetWidth, targetHeight);
+
+            // Apply Mirror Transform if active
+            if (AppState.isMirrored) {
+                targetCtx.translate(targetWidth, 0);
+                targetCtx.scale(-1, 1);
+            }
+
+            // Apply LUT + Manual Color Grading Filters
+            targetCtx.filter = buildCompositeFilterString();
+
+            // Calculate Object-Cover Crop + Digital Zoom
+            const targetRatio = targetWidth / targetHeight;
+            const srcRatio = srcW / srcH;
+
+            let cropW, cropH;
+            if (srcRatio > targetRatio) {
+                cropH = srcH;
+                cropW = srcH * targetRatio;
+            } else {
+                cropW = srcW;
+                cropH = srcW / targetRatio;
+            }
+
+            // Apply Digital Zoom
+            cropW /= AppState.zoom;
+            cropH /= AppState.zoom;
+
+            const cropX = (srcW - cropW) / 2;
+            const cropY = (srcH - cropH) / 2;
+
+            targetCtx.drawImage(source, cropX, cropY, cropW, cropH, 0, 0, targetWidth, targetHeight);
+            targetCtx.restore();
+
+            // Apply LUT Color Tint Overlay (if preset defines one)
+            const preset = FILTER_PRESETS.find(p => p.id === AppState.activePresetId);
+            if (preset && preset.tint) {
+                targetCtx.save();
+                targetCtx.fillStyle = preset.tint;
+                targetCtx.fillRect(0, 0, targetWidth, targetHeight);
+                targetCtx.restore();
+            }
+
+            // Apply Color Temperature / Warmth Shift (-50 Cool Blue to +50 Warm Amber)
+            const warmth = Number(AppState.adjustments.warmth);
+            if (warmth !== 0) {
+                targetCtx.save();
+                targetCtx.globalCompositeOperation = 'soft-light';
+                if (warmth > 0) {
+                    targetCtx.fillStyle = `rgba(255, 165, 55, ${(warmth / 50) * 0.42})`;
+                } else {
+                    targetCtx.fillStyle = `rgba(56, 189, 248, ${(Math.abs(warmth) / 50) * 0.42})`;
+                }
+                targetCtx.fillRect(0, 0, targetWidth, targetHeight);
+                targetCtx.restore();
+            }
+
+            // Apply Optical Vignette (Manual Slider + Preset Boost)
+            const totalVignette = Math.min(95, Number(AppState.adjustments.vignette) + (preset ? preset.vignetteBoost : 0));
+            if (totalVignette > 0) {
+                targetCtx.save();
+                const outerRadius = Math.hypot(targetWidth / 2, targetHeight / 2);
+                const innerRadius = outerRadius * (1 - (totalVignette / 115));
+                const vigGrad = targetCtx.createRadialGradient(
+                    targetWidth / 2, targetHeight / 2, Math.max(10, innerRadius),
+                    targetWidth / 2, targetHeight / 2, outerRadius
+                );
+                vigGrad.addColorStop(0, 'rgba(0,0,0,0)');
+                vigGrad.addColorStop(1, `rgba(0,0,0,${(totalVignette / 100) * 0.88})`);
+                targetCtx.fillStyle = vigGrad;
+                targetCtx.fillRect(0, 0, targetWidth, targetHeight);
+                targetCtx.restore();
+            }
+        }
+
+        /**
+         * Updates the Real-Time RGB & Luminance Histogram HUD every few frames
+         */
+        let frameCounter = 0;
+        function updateLiveHistogram() {
+            if (!AppState.showHistogram) return;
+            frameCounter++;
+            if (frameCounter % 4 !== 0) return; // Throttle to ~15fps for ultra-smooth UI
+
+            try {
+                const w = vfCanvas.width;
+                const h = vfCanvas.height;
+                if (w === 0 || h === 0) return;
+
+                // Sample a downscaled grid for instant performance
+                const imgData = vfCtx.getImageData(0, 0, w, h).data;
+                const binsR = new Uint32Array(32);
+                const binsG = new Uint32Array(32);
+                const binsB = new Uint32Array(32);
+
+                let totalLuma = 0;
+                let sampleCount = 0;
+                const step = 16 * 4; // Sample every 16th pixel
+
+                for (let i = 0; i < imgData.length; i += step) {
+                    const r = imgData[i];
+                    const g = imgData[i + 1];
+                    const b = imgData[i + 2];
+
+                    binsR[r >> 3]++;
+                    binsG[g >> 3]++;
+                    binsB[b >> 3]++;
+
+                    totalLuma += (0.299 * r + 0.587 * g + 0.114 * b);
+                    sampleCount++;
+                }
+
+                const maxBin = Math.max(1, ...binsR, ...binsG, ...binsB);
+                const hw = histCanvas.width;
+                const hh = histCanvas.height;
+
+                histCtx.clearRect(0, 0, hw, hh);
+                histCtx.globalCompositeOperation = 'screen';
+
+                const drawChannel = (bins, color) => {
+                    histCtx.fillStyle = color;
+                    histCtx.beginPath();
+                    histCtx.moveTo(0, hh);
+                    for (let i = 0; i < 32; i++) {
+                        const x = (i / 31) * hw;
+                        const barH = (bins[i] / maxBin) * (hh - 4);
+                        histCtx.lineTo(x, hh - barH);
+                    }
+                    histCtx.lineTo(hw, hh);
+                    histCtx.closePath();
+                    histCtx.fill();
+                };
+
+                drawChannel(binsR, 'rgba(244, 63, 94, 0.65)');
+                drawChannel(binsG, 'rgba(16, 185, 129, 0.65)');
+                drawChannel(binsB, 'rgba(59, 130, 246, 0.65)');
+                histCtx.globalCompositeOperation = 'source-over';
+
+                // Update average luminance & simulated ISO telemetry
+                const avgPct = Math.round((totalLuma / Math.max(1, sampleCount)) / 255 * 100);
+                document.getElementById('lumaAvg').textContent = `${avgPct}%`;
+                const simIso = avgPct < 30 ? 'ISO 800' : (avgPct < 55 ? 'ISO 250' : 'ISO 100');
+                document.getElementById('telemetryIso').textContent = simIso;
+            } catch (e) {
+                // Ignore cross-origin or transient resize reads
+            }
+        }
+
+        /**
+         * Main Viewfinder Render Loop (60FPS)
+         */
+        function renderLoop(timestamp) {
+            if (AppState.useDemoFeed) {
+                renderStudioSampleFrame(timestamp);
+            }
+
+            // Ensure canvas matches display container resolution cleanly
+            const rect = vfFrame.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const targetW = Math.max(320, Math.floor(rect.width * dpr));
+            const targetH = Math.max(240, Math.floor(rect.height * dpr));
+
+            if (vfCanvas.width !== targetW || vfCanvas.height !== targetH) {
+                vfCanvas.width = targetW;
+                vfCanvas.height = targetH;
+            }
+
+            renderProcessedFrame(vfCtx, vfCanvas.width, vfCanvas.height);
+            updateLiveHistogram();
+
+            requestAnimationFrame(renderLoop);
+        }
+
+        /**
+         * Captures a Full-Resolution Graded Photo onto an Offscreen Canvas
+         */
+        function triggerCapture() {
+            if (AppState.isCountingDown) return;
+
+            const timerSeconds = AppState.timers[AppState.timerIndex];
+            if (timerSeconds > 0) {
+                startCountdownCapture(timerSeconds);
+            } else {
+                executeShutterSnap();
+            }
+        }
+
+        function startCountdownCapture(seconds) {
+            AppState.isCountingDown = true;
+            const overlay = document.getElementById('countdownOverlay');
+            const numEl = document.getElementById('countdownNumber');
+            let remaining = seconds;
+
+            overlay.classList.remove('hidden');
+            numEl.textContent = remaining;
+
+            const interval = setInterval(() => {
+                remaining--;
+                if (remaining > 0) {
+                    numEl.textContent = remaining;
+                } else {
+                    clearInterval(interval);
+                    overlay.classList.add('hidden');
+                    AppState.isCountingDown = false;
+                    executeShutterSnap();
+                }
+            }, 1000);
+        }
+
+        function executeShutterSnap() {
+            // 1. Visual Flash & Tactile Shutter Audio
+            const flash = document.getElementById('shutterFlash');
+            flash.classList.remove('animate-flash');
+            void flash.offsetWidth; // Force reflow
+            flash.classList.add('animate-flash');
+            playShutterSound();
+
+            // 2. Determine High-Resolution Export Dimensions based on Active Aspect Ratio
+            const ratioStr = AppState.aspectRatios[AppState.aspectIndex];
+            let outW = 1920, outH = 1080;
+            if (ratioStr === '4:3') { outW = 1600; outH = 1200; }
+            else if (ratioStr === '1:1') { outW = 1440; outH = 1440; }
+            else if (ratioStr === '9:16') { outW = 1080; outH = 1920; }
+
+            const exportCanvas = document.createElement('canvas');
+            exportCanvas.width = outW;
+            exportCanvas.height = outH;
+            const exportCtx = exportCanvas.getContext('2d');
+
+            // Bake live color grading, zoom, mirror, and vignette cleanly into export canvas
+            renderProcessedFrame(exportCtx, outW, outH);
+
+            const pngUrl = exportCanvas.toDataURL('image/png');
+            const jpgUrl = exportCanvas.toDataURL('image/jpeg', 0.95);
+            const preset = FILTER_PRESETS.find(p => p.id === AppState.activePresetId);
+            const shotNumber = String(AppState.captures.length + 1).padStart(3, '0');
+
+            const captureRecord = {
+                id: Date.now(),
+                filename: `PROLENS_${shotNumber}`,
+                pngUrl,
+                jpgUrl,
+                width: outW,
+                height: outH,
+                aspect: ratioStr,
+                filterName: preset ? preset.name : 'Natural',
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+            };
+
+            AppState.captures.unshift(captureRecord);
+            updateGalleryThumbnailBadge();
+            showToast(`Captured ${captureRecord.filename} (${ratioStr})`);
+        }
+
+        /**
+         * Updates the thumbnail preview button next to the shutter
+         */
+        function updateGalleryThumbnailBadge() {
+            const thumbImg = document.getElementById('latestThumbImg');
+            const emptyIcon = document.getElementById('emptyGalleryIcon');
+            const badge = document.getElementById('galleryCountBadge');
+
+            if (AppState.captures.length > 0) {
+                thumbImg.src = AppState.captures[0].jpgUrl;
+                thumbImg.classList.remove('hidden');
+                emptyIcon.classList.add('hidden');
+                badge.textContent = AppState.captures.length;
+                badge.classList.remove('hidden');
+            } else {
+                thumbImg.classList.add('hidden');
+                emptyIcon.classList.remove('hidden');
+                badge.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Renders Horizontal Designer LUT Filter Pills
+         */
+        function renderFilterStrip() {
+            const strip = document.getElementById('filterStrip');
+            strip.innerHTML = '';
+
+            FILTER_PRESETS.forEach(preset => {
+                const isActive = preset.id === AppState.activePresetId;
+                const btn = document.createElement('button');
+                btn.className = `shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium transition border ${
+                    isActive
+                        ? 'bg-amberPro/20 border-amberPro text-amberPro shadow-[0_0_15px_rgba(245,158,11,0.25)]'
+                        : 'glass-pill text-zinc-300 hover:text-white hover:border-white/30'
+                }`;
+
+                btn.innerHTML = `
+                    <span class="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0" style="background: ${preset.swatch}"></span>
+                    <span>${preset.name}</span>
+                `;
+
+                btn.addEventListener('click', () => {
+                    AppState.activePresetId = preset.id;
+                    document.getElementById('activeFilterBadge').textContent = preset.name;
+                    renderFilterStrip();
+                });
+
+                strip.appendChild(btn);
+            });
+        }
+
+        /**
+         * Applies Aspect Ratio Frame Sizing
+         */
+        function applyAspectRatioLayout() {
+            const ratio = AppState.aspectRatios[AppState.aspectIndex];
+            document.getElementById('btnAspect').textContent = ratio;
+
+            // Adjust viewfinder frame classes cleanly while fitting viewport
+            vfFrame.style.aspectRatio = ratio.replace(':', '/');
+            if (ratio === '16:9') {
+                vfFrame.className = 'relative w-full max-w-5xl max-h-full rounded-2xl overflow-hidden border border-white/15 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.85)] flex items-center justify-center transition-all duration-300';
+            } else if (ratio === '4:3') {
+                vfFrame.className = 'relative h-full max-w-4xl max-h-full rounded-2xl overflow-hidden border border-white/15 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.85)] flex items-center justify-center transition-all duration-300';
+            } else if (ratio === '1:1') {
+                vfFrame.className = 'relative h-full max-h-full aspect-square rounded-2xl overflow-hidden border border-white/15 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.85)] flex items-center justify-center transition-all duration-300';
+            } else if (ratio === '9:16') {
+                vfFrame.className = 'relative h-full max-h-full rounded-2xl overflow-hidden border border-white/15 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.85)] flex items-center justify-center transition-all duration-300';
+            }
+        }
+
+        /**
+         * Lightbox Gallery Management
+         */
+        function openGalleryModal() {
+            const modal = document.getElementById('galleryModal');
+            modal.classList.remove('hidden');
+            AppState.selectedCaptureIndex = AppState.captures.length > 0 ? 0 : -1;
+            refreshGalleryModal();
+        }
+
+        function refreshGalleryModal() {
+            const countBadge = document.getElementById('modalPhotoCount');
+            const emptyState = document.getElementById('galleryEmptyState');
+            const previewImg = document.getElementById('lightboxPreviewImg');
+            const sidebar = document.getElementById('lightboxSidebar');
+            const filmstrip = document.getElementById('galleryFilmstrip');
+
+            countBadge.textContent = `${AppState.captures.length} Shot${AppState.captures.length === 1 ? '' : 's'}`;
+            filmstrip.innerHTML = '';
+
+            if (AppState.captures.length === 0) {
+                emptyState.classList.remove('hidden');
+                previewImg.classList.add('hidden');
+                sidebar.classList.add('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            previewImg.classList.remove('hidden');
+            sidebar.classList.remove('hidden');
+
+            const current = AppState.captures[AppState.selectedCaptureIndex] || AppState.captures[0];
+            previewImg.src = current.pngUrl;
+
+            document.getElementById('metaFilename').textContent = current.filename;
+            document.getElementById('metaResolution').textContent = `${current.width} × ${current.height}`;
+            document.getElementById('metaAspect').textContent = current.aspect;
+            document.getElementById('metaFilter').textContent = current.filterName;
+            document.getElementById('metaTime').textContent = current.timestamp;
+
+            // Populate Filmstrip
+            AppState.captures.forEach((item, idx) => {
+                const thumbBtn = document.createElement('button');
+                const active = idx === AppState.selectedCaptureIndex;
+                thumbBtn.className = `h-16 w-20 shrink-0 rounded-lg overflow-hidden border-2 transition ${
+                    active ? 'border-amberPro scale-105 shadow-lg' : 'border-white/15 opacity-65 hover:opacity-100'
+                }`;
+                thumbBtn.innerHTML = `<img src="${item.jpgUrl}" class="w-full h-full object-cover" alt="${item.filename}">`;
+                thumbBtn.addEventListener('click', () => {
+                    AppState.selectedCaptureIndex = idx;
+                    refreshGalleryModal();
+                });
+                filmstrip.appendChild(thumbBtn);
+            });
+        }
+
+        function downloadActiveCapture(format) {
+            if (AppState.selectedCaptureIndex < 0 || !AppState.captures[AppState.selectedCaptureIndex]) return;
+            const item = AppState.captures[AppState.selectedCaptureIndex];
+            const link = document.createElement('a');
+            link.href = format === 'png' ? item.pngUrl : item.jpgUrl;
+            link.download = `${item.filename}_${item.filterName.replace(/\s+/g, '_')}.${format}`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast(`Exported ${link.download}`);
+        }
+
+        /**
+         * Event Listeners & Hardware Control Bindings
+         */
+        function bindUIEvents() {
+            // Shutter Trigger
+            document.getElementById('btnShutter').addEventListener('click', triggerCapture);
+
+            // Switch Camera Front/Rear
+            document.getElementById('btnSwitchCamera').addEventListener('click', () => {
+                if (AppState.useDemoFeed) {
+                    AppState.useDemoFeed = false;
+                }
+                AppState.facingMode = AppState.facingMode === 'environment' ? 'user' : 'environment';
+                initCameraStream();
+            });
+
+            // Toggle Studio Sample Feed vs Live Camera
+            document.getElementById('btnDemoMode').addEventListener('click', () => {
+                AppState.useDemoFeed = !AppState.useDemoFeed;
+                initCameraStream();
+                if (AppState.useDemoFeed) {
+                    showToast('Switched to Studio Sample Feed');
+                }
+            });
+
+            // Mirror Viewfinder
+            document.getElementById('btnMirror').addEventListener('click', (e) => {
+                AppState.isMirrored = !AppState.isMirrored;
+                e.currentTarget.classList.toggle('text-amberPro', AppState.isMirrored);
+                showToast(AppState.isMirrored ? 'Mirror Horizontal: ON' : 'Mirror Horizontal: OFF');
+            });
+
+            // Aspect Ratio Cycle
+            document.getElementById('btnAspect').addEventListener('click', () => {
+                AppState.aspectIndex = (AppState.aspectIndex + 1) % AppState.aspectRatios.length;
+                applyAspectRatioLayout();
+            });
+
+            // Composition Grid Cycle
+            document.getElementById('btnGrid').addEventListener('click', () => {
+                AppState.gridIndex = (AppState.gridIndex + 1) % AppState.grids.length;
+                const mode = AppState.grids[AppState.gridIndex];
+                document.getElementById('gridLabel').textContent = mode;
+
+                document.getElementById('gridThirds').classList.toggle('hidden', mode !== '3x3');
+                document.getElementById('gridGolden').classList.toggle('hidden', mode !== 'PHI');
+                document.getElementById('gridCrosshair').classList.toggle('hidden', mode !== 'CROSS');
+            });
+
+            // Self-Timer Cycle
+            document.getElementById('btnTimer').addEventListener('click', (e) => {
+                AppState.timerIndex = (AppState.timerIndex + 1) % AppState.timers.length;
+                const sec = AppState.timers[AppState.timerIndex];
+                document.getElementById('timerLabel').textContent = sec === 0 ? 'OFF' : `${sec}S`;
+                e.currentTarget.classList.toggle('text-amberPro', sec > 0);
+            });
+
+            // Mechanical Shutter Sound Toggle
+            document.getElementById('btnSound').addEventListener('click', () => {
+                AppState.soundEnabled = !AppState.soundEnabled;
+                document.getElementById('iconSoundOn').classList.toggle('hidden', !AppState.soundEnabled);
+                document.getElementById('iconSoundOff').classList.toggle('hidden', AppState.soundEnabled);
+                showToast(AppState.soundEnabled ? 'Mechanical Shutter Audio: ON' : 'Shutter Audio: MUTED');
+            });
+
+            // Histogram Toggle
+            document.getElementById('btnHistogram').addEventListener('click', (e) => {
+                AppState.showHistogram = !AppState.showHistogram;
+                document.getElementById('histogramWidget').classList.toggle('hidden', !AppState.showHistogram);
+                e.currentTarget.classList.toggle('text-amberPro', AppState.showHistogram);
+                e.currentTarget.classList.toggle('text-zinc-500', !AppState.showHistogram);
+            });
+
+            // Zoom Slider & Quick Reset
+            const zoomSlider = document.getElementById('zoomSlider');
+            zoomSlider.addEventListener('input', (e) => {
+                AppState.zoom = parseFloat(e.target.value);
+                document.getElementById('zoomValue').textContent = `${AppState.zoom.toFixed(1)}x`;
+            });
+            document.querySelector('.zoom-preset').addEventListener('click', () => {
+                AppState.zoom = 1.0;
+                zoomSlider.value = 1.0;
+                document.getElementById('zoomValue').textContent = '1.0x';
+            });
+
+            // Toggle Pro Color Grading Drawer
+            document.getElementById('btnToggleGrading').addEventListener('click', (e) => {
+                const drawer = document.getElementById('proAdjustDrawer');
+                const isHidden = drawer.classList.toggle('hidden');
+                e.currentTarget.classList.toggle('text-amberPro', !isHidden);
+                e.currentTarget.classList.toggle('border-amberPro', !isHidden);
+            });
+
+            // Manual Color Grading Sliders
+            const bindSlider = (id, key, labelId, formatter) => {
+                const el = document.getElementById(id);
+                el.addEventListener('input', (e) => {
+                    AppState.adjustments[key] = parseFloat(e.target.value);
+                    document.getElementById(labelId).textContent = formatter(AppState.adjustments[key]);
+                });
+            };
+
+            bindSlider('sliderBrightness', 'brightness', 'valBrightness', v => (v > 0 ? `+${v}` : `${v}`));
+            bindSlider('sliderContrast', 'contrast', 'valContrast', v => (v > 0 ? `+${v}` : `${v}`));
+            bindSlider('sliderSaturation', 'saturation', 'valSaturation', v => (v > 0 ? `+${v}` : `${v}`));
+            bindSlider('sliderWarmth', 'warmth', 'valWarmth', v => `${5500 + v * 40}K`);
+            bindSlider('sliderVignette', 'vignette', 'valVignette', v => `${v}%`);
+            bindSlider('sliderBlur', 'blur', 'valBlur', v => v.toFixed(1));
+
+            // Reset Grading Sliders
+            const resetAllSliders = () => {
+                AppState.adjustments = { brightness: 0, contrast: 0, saturation: 0, warmth: 0, vignette: 0, blur: 0 };
+                document.getElementById('sliderBrightness').value = 0;
+                document.getElementById('valBrightness').textContent = '0';
+                document.getElementById('sliderContrast').value = 0;
+                document.getElementById('valContrast').textContent = '0';
+                document.getElementById('sliderSaturation').value = 0;
+                document.getElementById('valSaturation').textContent = '0';
+                document.getElementById('sliderWarmth').value = 0;
+                document.getElementById('valWarmth').textContent = '5500K';
+                document.getElementById('sliderVignette').value = 0;
+                document.getElementById('valVignette').textContent = '0%';
+                document.getElementById('sliderBlur').value = 0;
+                document.getElementById('valBlur').textContent = '0.0';
+            };
+            document.getElementById('btnResetGrading').addEventListener('click', () => {
+                resetAllSliders();
+                showToast('Color Grading Reset');
+            });
+
+            // Designer Auto-Tone Magic Button
+            document.getElementById('btnAutoTone').addEventListener('click', () => {
+                AppState.adjustments = { brightness: 6, contrast: 14, saturation: 16, warmth: 8, vignette: 18, blur: 0 };
+                document.getElementById('sliderBrightness').value = 6;
+                document.getElementById('valBrightness').textContent = '+6';
+                document.getElementById('sliderContrast').value = 14;
+                document.getElementById('valContrast').textContent = '+14';
+                document.getElementById('sliderSaturation').value = 16;
+                document.getElementById('valSaturation').textContent = '+16';
+                document.getElementById('sliderWarmth').value = 8;
+                document.getElementById('valWarmth').textContent = '5820K';
+                document.getElementById('sliderVignette').value = 18;
+                document.getElementById('valVignette').textContent = '18%';
+                document.getElementById('sliderBlur').value = 0;
+                document.getElementById('valBlur').textContent = '0.0';
+                showToast('Designer Auto-Tone Applied');
+            });
+
+            // Tap-to-Focus Reticle on Viewfinder Click
+            vfCanvas.addEventListener('click', (e) => {
+                const rect = vfFrame.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                const reticle = document.getElementById('focusReticle');
+                reticle.style.left = `${x}px`;
+                reticle.style.top = `${y}px`;
+                reticle.classList.remove('hidden', 'focus-reticle');
+                void reticle.offsetWidth;
+                reticle.classList.add('focus-reticle');
+            });
+
+            // Gallery Modal Controls
+            document.getElementById('btnOpenGallery').addEventListener('click', openGalleryModal);
+            document.getElementById('btnCloseGallery').addEventListener('click', () => {
+                document.getElementById('galleryModal').classList.add('hidden');
+            });
+            document.getElementById('btnDownloadPng').addEventListener('click', () => downloadActiveCapture('png'));
+            document.getElementById('btnDownloadJpg').addEventListener('click', () => downloadActiveCapture('jpg'));
+            document.getElementById('btnDeletePhoto').addEventListener('click', () => {
+                if (AppState.selectedCaptureIndex < 0) return;
+                AppState.captures.splice(AppState.selectedCaptureIndex, 1);
+                AppState.selectedCaptureIndex = AppState.captures.length > 0
+                    ? Math.min(AppState.selectedCaptureIndex, AppState.captures.length - 1)
+                    : -1;
+                updateGalleryThumbnailBadge();
+                refreshGalleryModal();
+                showToast('Frame Deleted');
+            });
+
+            // Keyboard Shortcuts (Spacebar = Shutter, Escape = Close Modal)
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'Space' && document.getElementById('galleryModal').classList.contains('hidden')) {
+                    e.preventDefault();
+                    triggerCapture();
+                } else if (e.code === 'Escape') {
+                    document.getElementById('galleryModal').classList.add('hidden');
+                }
+            });
+        }
+
+        // Boot Application
+        window.addEventListener('DOMContentLoaded', () => {
+            renderFilterStrip();
+            applyAspectRatioLayout();
+            bindUIEvents();
+            initCameraStream();
+            requestAnimationFrame(renderLoop);
+        });
+    </script>
+</body>
+</html>
