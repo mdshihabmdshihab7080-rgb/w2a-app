@@ -1,0 +1,1 @@
+document.getElementById("b").onclick=function(){alert("Works!");console.log("tapped")};
