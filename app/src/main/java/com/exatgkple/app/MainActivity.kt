@@ -32,7 +32,9 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, g: IntArray) {
-        onRes?.invoke(g.isNotEmpty() && g.all { it == PackageManager.PERMISSION_GRANTED })
+        super.onRequestPermissionsResult(c, p, g)
+        val ok = g.isNotEmpty() && g.all { it == PackageManager.PERMISSION_GRANTED }
+        onRes?.invoke(ok)
         onRes = null
     }
 
@@ -40,6 +42,7 @@ class MainActivity : Activity() {
         super.onCreate(b)
         window.statusBarColor = Color.parseColor("#ff7a3d")
         if (!true) window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+
         val root = FrameLayout(this)
         wv = WebView(this)
         root.addView(wv)
@@ -52,18 +55,12 @@ class MainActivity : Activity() {
         val s = wv.settings
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
-        s.allowFileAccess = false
-        s.allowContentAccess = false
+        s.setGeolocationEnabled(true)  // ✅ GEO LOCATION ENABLE
+        s.allowFileAccess = true
+        s.allowContentAccess = true
+        s.setAllowFileAccessFromFileURLs(true)
+        s.setAllowUniversalAccessFromFileURLs(true)
         s.mediaPlaybackRequiresUserGesture = false
-        s.useWideViewPort = true
-        s.loadWithOverviewMode = true
-        s.setSupportZoom(false)
-        s.builtInZoomControls = false
-        s.displayZoomControls = false
-        s.textZoom = 100
-        s.defaultFontSize = 16
-        s.defaultFixedFontSize = 16
-        s.minimumFontSize = 1
         wv.addJavascriptInterface(Bridge(), "Android")
 
         wv.webViewClient = object : WebViewClient() {
@@ -73,7 +70,9 @@ class MainActivity : Activity() {
                 return true
             }
         }
+
         wv.webChromeClient = object : WebChromeClient() {
+            // ✅ CAMERA / MICROPHONE PERMISSION
             override fun onPermissionRequest(r: PermissionRequest) {
                 runOnUiThread {
                     val need = ArrayList<String>()
@@ -81,18 +80,37 @@ class MainActivity : Activity() {
                         if (x == PermissionRequest.RESOURCE_VIDEO_CAPTURE) need.add(Manifest.permission.CAMERA)
                         if (x == PermissionRequest.RESOURCE_AUDIO_CAPTURE) need.add(Manifest.permission.RECORD_AUDIO)
                     }
-                    ask(need.toTypedArray()) { ok -> if (ok) r.grant(r.resources) else r.deny() }
+                    if (need.isEmpty()) {
+                        r.grant(r.resources)
+                    } else {
+                        ask(need.toTypedArray()) { ok ->
+                            if (ok) r.grant(r.resources) else r.deny()
+                        }
+                    }
                 }
             }
+
+            // ✅ GEOLOCATION PERMISSION
             override fun onGeolocationPermissionsShowPrompt(o: String, cb: GeolocationPermissions.Callback) {
-                ask(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)) { ok -> cb.invoke(o, ok, false) }
+                ask(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) { ok ->
+                    cb.invoke(o, ok, false)
+                }
             }
+
+            // ✅ FILE CHOOSER
             override fun onShowFileChooser(w: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
                 fileCb?.onReceiveValue(null)
                 fileCb = cb
-                return try { startActivityForResult(p.createIntent(), 7); true } catch (e: Exception) { fileCb = null; false }
+                return try {
+                    startActivityForResult(p.createIntent(), 7)
+                    true
+                } catch (e: Exception) {
+                    fileCb = null
+                    false
+                }
             }
         }
+
         if (true) wv.setDownloadListener { u, ua, cd, mt, len ->
             try {
                 val q = DownloadManager.Request(Uri.parse(u))
@@ -101,9 +119,10 @@ class MainActivity : Activity() {
                 q.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(u, cd, mt))
                 (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(q)
             } catch (e: Exception) {
-                Toast.makeText(this, "Download not supported for this link", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Download not supported", Toast.LENGTH_SHORT).show()
             }
         }
+
         wv.loadUrl("file:///android_asset/www/index.html")
     }
 
@@ -144,7 +163,9 @@ class MainActivity : Activity() {
                 val go = {
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     nm.createNotificationChannel(NotificationChannel("w2a", "App", NotificationManager.IMPORTANCE_DEFAULT))
-                    nm.notify(1, Notification.Builder(this@MainActivity, "w2a").setContentTitle(t).setContentText(m).setSmallIcon(android.R.drawable.ic_dialog_info).build())
+                    nm.notify(1, Notification.Builder(this@MainActivity, "w2a")
+                        .setContentTitle(t).setContentText(m)
+                        .setSmallIcon(android.R.drawable.ic_dialog_info).build())
                 }
                 if (Build.VERSION.SDK_INT >= 33) ask(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) { ok -> if (ok) go() } else go()
             }
